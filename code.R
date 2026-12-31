@@ -328,6 +328,87 @@ pa_phylotable<-pa_phylotable %>% arrange(pa_phylotable$Species)
 pa_gast_tree=taxonTable2taxonTree(as.matrix(pa_phylotable))
 pa_gast_tree.dicho=multi2di(pa_gast_tree) 
 
+######## Atlantic Phylogenetic indices ###########
+
+atl_sp_lmat.2=atl_sp_lmat
+rownames(atl_sp_lmat.2)=gsub("\\s", "_", rownames(atl_sp_lmat))
+atl_match.bins=match.phylo.comm(atl_gast_tree, t(atl_sp_lmat.2))
+
+atl_PD=ses.pd(atl_match.bins$comm,atl_match.bins$phy,null.model="taxa.labels", runs=1000, include.root = F) 
+atl_MPD=ses.mpd(atl_match.bins$comm,cophenetic(atl_match.bins$phy),null.model="taxa.labels",runs=1000)      
+atl_VPD=taxondive(atl_match.bins$comm, cophenetic(atl_match.bins$phy))$Lambda
+
+
+cor.test(atl_PD$pd.obs.z, atl_MPD$mpd.obs.z, method = "spearman")
+
+####### Pacific Phylogenetic indices ##############
+
+pa_sp_lmat.2=pa_sp_lmat
+rownames(pa_sp_lmat.2)=gsub("\\s", "_", rownames(pa_sp_lmat))
+pa_match.bins=match.phylo.comm(pa_gast_tree, t(pa_sp_lmat.2))
+
+pa_PD=ses.pd(pa_match.bins$comm,pa_match.bins$phy,null.model="taxa.labels", runs=1000, include.root = F)
+pa_MPD=ses.mpd(pa_match.bins$comm,cophenetic(pa_match.bins$phy),null.model="taxa.labels",runs=1000)      
+pa_VPD=taxondive(pa_match.bins$comm, cophenetic(pa_match.bins$phy))$Lambda
+
+cor.test(pa_PD$pd.obs.z, pa_MPD$mpd.obs.z, method = "spearman")
+
+###### atl_VIF ######
+atl_age_rich<-data.frame(mean_age=log10(atl_age_matrix_median),low_age=log10(atl_age_matrix_low),
+                         up_age=log10(atl_age_matrix_up),richness=atl_latrich_sp)
+atl_env=cbind(atl_env,atl_age_rich)
+atl_env=cbind(atl_env,atl_PD$pd.obs.z,atl_MPD$mpd.obs.z,atl_VPD)
+atl_tvif=vifstep(cbind(atl_env[,-c(1,2,16)]),th=10)
+atl_tvif  ## 'best variables'
+atl_goodvars=atl_tvif@results$Variables
+atl_env.target=cbind(atl_env[names(atl_env)%in%atl_goodvars])
+colnames(atl_env.target)<-c("pH","nitrate","salinity","temp","range_phosphate","mean_pp",
+                            "range_pp","mean_tide","median_age",
+                            "low_age","up_age","PD","MPD","VPD")
+
+atl_bioregion<-as.factor(atl_bioregions.zones$bioregion)
+atl_env.target=cbind(atl_env.target,data.frame(richness=atl_latrich_sp,bio_zone=
+                                                 atl_bioregion))
+
+###### pa_VIF ######
+pa_age_rich<-data.frame(mean_age=log10(pa_age_matrix_median),
+                        up_age=log10(pa_age_matrix_up),
+                        low_age=log10(pa_age_matrix_low),
+                        PD=pa_PD$pd.obs.z,MPD=pa_MPD$mpd.obs.z,
+                        VPD=pa_VPD)
+
+pac_env<-cbind(pac_env,pa_age_rich)
+pa_vif=vifstep(cbind(pac_env[,-c(1,2)]),th=10) 
+pa_vif  ## 'best variables'
+pa_goodvars=pa_vif@results$Variables
+pa_env.target=cbind(pac_env[names(pac_env)%in%pa_goodvars])
+
+pa_env.target=cbind(pa_env.target,data.frame(bioregion=as.factor(pa_bioregions.zones$bioregion),
+                                             richness=pa_latrich_sp))
+
+###### Random Forest atlantic ######
+set.seed(123)
+atl_task=makeRegrTask(data = as.data.frame(atl_env.target),target = "richness")
+atl_task$type
+atl_tun<-tuneRanger(atl_task,measure = list(mse),num.trees = 1000,
+                      iters = 100)
+atl_tun$recommended.pars
+atl_tun$results
+atl_tun<-atl_tun$recommended.pars
+atl_tun
+atl_mtry<-atl_tun$mtry
+atl_sample<-atl_tun$sample.fraction
+atl_node_size<-atl_tun$min.node.size
+
+set.seed(123)
+atl_rn<-ranger(richness~.,data = atl_env.target,
+                 importance = "permutation",
+                 num.trees = 1000,
+                 mtry = atl_mtry,
+                 min.node.size = atl_node_size,
+                 sample.fraction = atl_sample)
+
+atl_rn$variable.importance
 
 
 
